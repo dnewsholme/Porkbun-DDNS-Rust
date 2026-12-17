@@ -42,12 +42,18 @@ jobs:
         run: |
           # Use docker cp instead of -v "${PWD}:/repo" so this works with DinD sidecars
           # where the runner's workspace path does not exist on the Docker daemon host.
+          GITVERSION_IMAGE="gittools/gitversion:7.0.0"
           trap 'docker rm -f gitversion-tmp >/dev/null 2>&1 || true' EXIT
           docker rm -f gitversion-tmp >/dev/null 2>&1 || true
-          docker create --name gitversion-tmp gittools/gitversion:latest /repo >/dev/null
+          docker create --name gitversion-tmp --user 0:0 -e DO_NOT_TRACK=1 "${GITVERSION_IMAGE}" /repo >/dev/null
           docker cp "${PWD}/." gitversion-tmp:/repo
-          GV_JSON=$(docker start -a gitversion-tmp)
+          GV_EXIT=0
+          GV_JSON=$(docker start -a gitversion-tmp) || GV_EXIT=$?
           echo "$GV_JSON"
+          if [ "$GV_EXIT" -ne 0 ]; then
+            echo "GitVersion (${GITVERSION_IMAGE}) failed with exit code ${GV_EXIT}"
+            exit "$GV_EXIT"
+          fi
           SEMVER=$(echo "$GV_JSON" | grep -o '"SemVer": *"[^"]*"' | head -n1 | cut -d'"' -f4)
           FULL_SEMVER=$(echo "$GV_JSON" | grep -o '"FullSemVer": *"[^"]*"' | head -n1 | cut -d'"' -f4)
           if [ -z "$SEMVER" ]; then
